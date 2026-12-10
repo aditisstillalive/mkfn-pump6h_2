@@ -22,16 +22,55 @@ already proven, and banks it.
 | Builder | turns a gate's stake into clips, one per batch, each within the 1%-of-reserve depth cap; stops when the run stalls |
 | Exits | bank at a value multiple, a price trail from the best reserve, a value stop, a hold timer; near completion the replay's close pays the top |
 | Pacer | small probes on coins that already show demand keep the 20-coin round-trip bar met, paced on block time |
+| Governor | marks the account as the engine does and shrinks new stakes as it falls from its high-water mark; past a 35% fall no gate opens, inside the 50% drawdown guardrail |
+
+The ladder in `main.ts`: 10 SOL reserve with 25+ wallets within 800 slots of launch, 25 SOL with 40+
+within 300, then the late stake split over 45 SOL (60+ wallets) and 50 SOL (65+). Every stake x3, built
+in clips under the depth cap. Exits: bank all at 1.6x, else a 40% price trail, a 30% value stop or 200 slots.
+
+## How it was chosen
+
+The final is one unseen 6-hour window, so the dev day's own total was never the target.
+
+- `tools/study.ts`: 27 of the dev window's 35 completions happen in their create slot. Only about 7
+  organic graduations in 24 hours, so a graduation-only rider lives or dies on one or two coins.
+- `tools/edge.ts`: a fast price-path grid of gates and exits per 6-hour slice. Demand-gated entries
+  with short holds were positive in every slice under most exits.
+- `tools/bootstrap.ts`: synthetic 6-hour windows, each drawing a slice's worth of coins with
+  replacement and launching them at seeded random slots. Settings were tuned on windows drawn from
+  half of the coins and checked on windows drawn from the other half.
+- `tools/sweep.ts`: one axis at a time, so a value is kept only on a plateau. A single mid gate at
+  exactly 25 SOL was a fragile peak (20 or 30 SOL lost it), which is why the late stake is spread over
+  two levels. Creator-bag and sell-share filters looked good in isolation and lost in the full replay, so they were dropped.
+- `tools/ddtrace.ts`: the deepest drawdowns were real losing streaks, not mark spikes, hence the governor.
+
+## Results
+
+Net PnL in SOL from 10 SOL of paper capital. Dev is the kit's `grade-local --driver docker`. The other
+rows are the kit's local engine port on the dev day's four 6-hour slices, three slices offset by 3
+hours, and 40 bootstrap 6-hour windows.
+
+| Pass | Dev 24h (docker) | 6h slices | Offset 6h slices | Bootstrap 6h: mean / p10 / positive |
+| --- | --- | --- | --- | --- |
+| 1: two gates, x1 | +3.60 | +1.37 +0.94 +1.15 +0.33 | +0.47 +2.70 -1.37 | +0.60 / -0.40 / 28 of 40 |
+| 2: three gates, x3, governor | +12.64 | +3.58 +0.33 +7.03 +0.74 | +1.32 +10.56 -2.45 | +2.44 / -1.48 / 33 of 40 |
+| 3: late stake over 45 and 50 SOL | +16.22 | +5.21 +0.79 +5.09 +4.78 | +2.10 +9.64 -1.54 | +4.40 / +0.86 / 36 of 40 |
+
+Pass 3 on dev: max drawdown 0.21, 77 coins with a round trip, 90% interval +3.57 to +29.84 SOL,
++6.33 without its 3 best coins and +12.75 at twice the fees. Both executions reproduce byte for byte.
 
 ## Layout
 
 - `main.ts`: the entrypoint (`node /bot/main.ts`) and the chosen parameters
 - `strategy.ts`: the strategy (tape, ladder, builder, exits, pacer)
 - `vendor/makefun-bot.ts`: the kit's SDK shim, byte-identical
-- `tools/`: research only, never run by the entry (`study.ts`, `edge.ts`, `backtest.ts`)
+- `tools/`: research only, never run by the entry (`study.ts`, `edge.ts`, `features.ts`, `backtest.ts`,
+  `windows.ts`, `bootstrap.ts`, `sweep.ts`, `ddtrace.ts`). They import the kit's own engine port, so
+  they take the unpacked kit's directory.
 
 ```sh
-node tools/backtest.ts <kit dir>
+node tools/backtest.ts <kit dir> '<params json>'          # real windows
+BOOT=40 BOOT_PART=odd node tools/sweep.ts <kit dir> '<base json>' '{"bankAt":[1.45,1.6,1.8]}'
 ```
 
 ## License
