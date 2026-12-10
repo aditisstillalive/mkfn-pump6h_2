@@ -11,12 +11,14 @@ import { createStrategy, DEFAULT_PARAMS, type Params } from './strategy.ts';
 const PARAMS: Params = {
   ...DEFAULT_PARAMS,
   // LADDER: an early gate (10 SOL reserve, 25+ wallets, within 800 slots), a mid-curve gate
-  // (25 SOL, 40+ wallets, within 300 slots) and a late gate (45 SOL, 60+ wallets, within 600
-  // slots); a later gate on a coin already held pyramids into it.
+  // (25 SOL, 40+ wallets, within 300 slots) and a late pair (45 and 50 SOL, 60+ / 65+ wallets)
+  // that splits the late stake over two levels, so no single level carries it; a later gate on a
+  // coin already held pyramids into it.
   ladder: [
     { rq: 10, buyers: 25, maxAge: 800, stake: 0.5 },
     { rq: 25, buyers: 40, maxAge: 300, stake: 1 },
-    { rq: 45, buyers: 60, maxAge: 600, stake: 1 },
+    { rq: 45, buyers: 60, maxAge: 600, stake: 0.75 },
+    { rq: 50, buyers: 65, maxAge: 700, stake: 0.75 },
   ],
   // SIZE: every stake x3 (built under the 1% depth cap), shrunk by the GOVERNOR as the account falls
   // from its high-water mark and stopped at a 35% fall, well inside the 50% drawdown guardrail.

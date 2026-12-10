@@ -4,7 +4,7 @@
 // What it bets on (tools/edge.ts on the dev window): a fresh curve that reaches a real SOL reserve
 // level quickly, bought by many distinct wallets, keeps running for a minute or two more often than
 // it dumps. The bot does not wait for graduation (about two organic ones in a 6-hour window); it
-// takes the next leg of the run and banks it. Five subsystems, all fed by batch events only:
+// takes the next leg of the run and banks it. Six subsystems, all fed by batch events only:
 //
 //   1. TAPE      per coin: create slot, recorded real SOL reserve, distinct buying wallets, the best
 //                reserve seen. Our own fills never feed a signal.
@@ -18,6 +18,9 @@
 //                A curve near completion is left to the replay's close at the top of the curve.
 //   5. PACER     the minimum bar (a round trip of 0.01 SOL+ on 20 coins) topped up with small probes
 //                on coins that already show demand, paced on block time.
+//   6. GOVERNOR  marks the account as the engine does (cash plus each position's close quote) and
+//                shrinks every new stake as it falls from its high-water mark; past ddBudget no gate
+//                opens or adds, which keeps the run inside the 50% drawdown guardrail.
 //
 // A pure function of the batches: no clock, no randomness, only insertion-ordered maps.
 
@@ -44,10 +47,6 @@ export interface Params {
   ladder: Gate[];
   /** Coins younger than this (slots) at a crossing never fire a gate: a bundled launch prints its run in the create slot. */
   minAge: number;
-  /** Every gate also wants a two-sided crowd: at least this share of the coin's trades were sells, */
-  minSellShare: number;
-  /** and the creator's net SOL still in the curve at most this share of the reserve. */
-  maxDevShare: number;
   /** Building stops after this many slots, or once the reserve falls buildAbort below the gate's reserve. */
   buildSlots: number;
   buildAbort: number;
@@ -87,8 +86,6 @@ export const DEFAULT_PARAMS: Params = {
     { rq: 25, buyers: 40, maxAge: 300, stake: 1 },
   ],
   minAge: 3,
-  minSellShare: 0,
-  maxDevShare: 1,
   buildSlots: 40,
   buildAbort: 0.15,
   buySlipBps: 2500,
@@ -114,11 +111,6 @@ interface Tape {
   created: number | null;
   rq: number;
   buyers: Set<string>;
-  /** The creator's net SOL into the curve (buys minus sells): a dev still holding a bag can dump it. */
-  devNet: number;
-  /** Recorded trades and how many of them were sells: a one-way ramp is a coordinated pump. */
-  trades: number;
-  sells: number;
   /** Index of the next ladder gate whose level the reserve has not reached yet. */
   nextGate: number;
   complete: boolean;
@@ -160,7 +152,7 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
   const tape = (mint: string): Tape => {
     let t = tapes.get(mint);
     if (t === undefined) {
-      t = { created: null, rq: 0, buyers: new Set(), devNet: 0, trades: 0, sells: 0, nextGate: 0, complete: false };
+      t = { created: null, rq: 0, buyers: new Set(), nextGate: 0, complete: false };
       tapes.set(mint, t);
     }
     return t;
@@ -194,15 +186,11 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
         continue;
       }
       if (e.is_buy) t.buyers.add(e.user);
-      else t.sells++;
-      t.trades++;
-      if (e.user === e.creator) t.devNet += (e.is_buy ? 1 : -1) * (Number(e.sol_amount) / 1e9);
       t.rq = Number(e.real_quote_reserves) / 1e9;
       while (t.nextGate < p.ladder.length && t.rq >= p.ladder[t.nextGate]!.rq) {
         const g = p.ladder[t.nextGate]!;
         const age = t.created === null ? Infinity : e.slot - t.created;
-        const crowd = t.buyers.size >= g.buyers && t.sells >= p.minSellShare * t.trades && t.devNet <= p.maxDevShare * t.rq;
-        if (age >= p.minAge && age <= g.maxAge && crowd) fired.push({ mint: e.mint, gate: t.nextGate });
+        if (age >= p.minAge && age <= g.maxAge && t.buyers.size >= g.buyers) fired.push({ mint: e.mint, gate: t.nextGate });
         t.nextGate++;
       }
     }
