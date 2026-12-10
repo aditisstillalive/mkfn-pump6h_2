@@ -5,15 +5,18 @@
 //   node tools/backtest.ts <kit dir> ['{"bankAt":1.8}'] [--trips=<window>]
 
 import { createStrategy, DEFAULT_PARAMS, type Params } from '../strategy.ts';
+import { bootstrapWindows } from './bootstrap.ts';
 import { windows } from './windows.ts';
 
 const SLUG = 'u-bryanphan-pump-fun-6h-paper-sprint-free-entry-e919cc81';
 
+/** The real windows (full day, four slices, three offset slices), then BOOT=<n> bootstrap windows. */
 export async function load(kit: string) {
   const sim = await import(`${kit}/baselines/pilot/momentum/tools/sim.ts`);
   const ds = sim.loadDataset(kit);
   const hello = sim.makeHello(sim.phaseSeed(SLUG, 'dev', ds.sha256));
-  return { sim, wins: windows(ds, true), hello };
+  const boot = Number(process.env.BOOT ?? 0);
+  return { sim, wins: [...windows(ds, true), ...bootstrapWindows(ds, boot, 305, Number(process.env.BOOT_SEED ?? 1), (process.env.BOOT_PART ?? 'all') as 'all')], hello };
 }
 
 export interface Row {
@@ -52,6 +55,8 @@ if (import.meta.main) {
     );
     if (tripsFor === r.name) for (const t of r.trips) console.log('   ', t.mint.slice(0, 8), t.open, t.close - t.open, (Number(t.pnl) / 1e9).toFixed(4));
   }
-  const six = rows.filter((r) => r.name !== 'full24h');
+  const six = rows.filter((r) => r.name !== 'full24h' && !r.name.startsWith('boot'));
+  const boot = rows.filter((r) => r.name.startsWith('boot')).map((r) => r.net).sort((a, b) => a - b);
+  if (boot.length > 0) console.log(`bootstrap: mean ${(boot.reduce((a, b) => a + b, 0) / boot.length).toFixed(4)}  p10 ${boot[Math.floor(boot.length / 10)]!.toFixed(4)}  median ${boot[Math.floor(boot.length / 2)]!.toFixed(4)}  positive ${boot.filter((x) => x > 0).length}/${boot.length}`);
   console.log(`6h windows: worst ${Math.min(...six.map((r) => r.net)).toFixed(4)}  mean ${(six.reduce((a, r) => a + r.net, 0) / six.length).toFixed(4)}  positive ${six.filter((r) => r.net > 0).length}/${six.length}  min coins ${Math.min(...six.map((r) => r.coins))}`);
 }

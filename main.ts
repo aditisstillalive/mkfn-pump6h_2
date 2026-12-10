@@ -6,14 +6,22 @@
 import { runBot, type Fill } from './vendor/makefun-bot.ts';
 import { createStrategy, DEFAULT_PARAMS, type Params } from './strategy.ts';
 
+// Chosen on bootstrap 6-hour windows drawn from half of the dev coins and checked on windows drawn
+// from the other half (tools/bootstrap.ts, tools/sweep.ts), not on the dev day's own total.
 const PARAMS: Params = {
   ...DEFAULT_PARAMS,
-  // LADDER: an early gate (10 SOL reserve, 25+ wallets, within 800 slots) and a mid-curve gate
-  // (25 SOL, 40+ wallets, within 300 slots) that pyramids into a ride the early gate opened.
+  // LADDER: an early gate (10 SOL reserve, 25+ wallets, within 800 slots), a mid-curve gate
+  // (25 SOL, 40+ wallets, within 300 slots) and a late gate (45 SOL, 60+ wallets, within 600
+  // slots); a later gate on a coin already held pyramids into it.
   ladder: [
     { rq: 10, buyers: 25, maxAge: 800, stake: 0.5 },
     { rq: 25, buyers: 40, maxAge: 300, stake: 1 },
+    { rq: 45, buyers: 60, maxAge: 600, stake: 1 },
   ],
+  // SIZE: every stake x3 (built under the 1% depth cap), shrunk by the GOVERNOR as the account falls
+  // from its high-water mark and stopped at a 35% fall, well inside the 50% drawdown guardrail.
+  stakeScale: 3,
+  ddBudget: 0.35,
   // EXITS: bank everything at 1.6x, else a 40% price trail, a 30% value stop or 200 slots.
   bankAt: 1.6,
   bankShare: 1,

@@ -44,6 +44,10 @@ export interface Params {
   ladder: Gate[];
   /** Coins younger than this (slots) at a crossing never fire a gate: a bundled launch prints its run in the create slot. */
   minAge: number;
+  /** Every gate also wants a two-sided crowd: at least this share of the coin's trades were sells, */
+  minSellShare: number;
+  /** and the creator's net SOL still in the curve at most this share of the reserve. */
+  maxDevShare: number;
   /** Building stops after this many slots, or once the reserve falls buildAbort below the gate's reserve. */
   buildSlots: number;
   buildAbort: number;
@@ -58,6 +62,14 @@ export interface Params {
   hold: number;
   /** At or above this reserve (SOL) the hold timer and trail stand down: completion pays the top. */
   rideRq: number;
+  /** Every gate stake is multiplied by stakeScale, */
+  stakeScale: number;
+  /**
+   * and by the GOVERNOR's factor max(0, 1 - drawdown / ddBudget), drawdown being the account's fall
+   * from its high-water mark (cash plus positions valued at their close quote): a losing streak
+   * shrinks the bets, and at ddBudget no gate opens or adds at all. The guardrail is 50%.
+   */
+  ddBudget: number;
   /** PACER: coins wanted for the bar, block-time seconds per coin, probe size and hold. */
   barCoins: number;
   barPaceSec: number;
@@ -75,6 +87,8 @@ export const DEFAULT_PARAMS: Params = {
     { rq: 25, buyers: 40, maxAge: 300, stake: 1 },
   ],
   minAge: 3,
+  minSellShare: 0,
+  maxDevShare: 1,
   buildSlots: 40,
   buildAbort: 0.15,
   buySlipBps: 2500,
@@ -84,6 +98,8 @@ export const DEFAULT_PARAMS: Params = {
   stop: 0.3,
   hold: 200,
   rideRq: 75,
+  stakeScale: 1,
+  ddBudget: 1,
   barCoins: 24,
   barPaceSec: 600,
   probeSol: 0.0105,
@@ -98,6 +114,11 @@ interface Tape {
   created: number | null;
   rq: number;
   buyers: Set<string>;
+  /** The creator's net SOL into the curve (buys minus sells): a dev still holding a bag can dump it. */
+  devNet: number;
+  /** Recorded trades and how many of them were sells: a one-way ramp is a coordinated pump. */
+  trades: number;
+  sells: number;
   /** Index of the next ladder gate whose level the reserve has not reached yet. */
   nextGate: number;
   complete: boolean;
@@ -121,7 +142,7 @@ interface Ride {
 export interface Strategy {
   onBatch(state: BotState, batch: Batch): OrderInput[];
   /** Counts for the run summary. */
-  stats: { gates: number[]; pyramids: number; probes: number; banks: number; exits: Record<string, number> };
+  stats: { gates: number[]; pyramids: number; probes: number; banks: number; governed: number; deepest: number; exits: Record<string, number> };
 }
 
 export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
@@ -130,15 +151,16 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
   /** Coins whose closed ride bought at least 0.01 SOL: the bar's count. */
   const barCoins = new Set<string>();
   const probed = new Set<string>();
-  const stats: Strategy['stats'] = { gates: p.ladder.map(() => 0), pyramids: 0, probes: 0, banks: 0, exits: {} };
+  const stats: Strategy['stats'] = { gates: p.ladder.map(() => 0), pyramids: 0, probes: 0, banks: 0, governed: 0, deepest: 0, exits: {} };
   const exit = (why: string) => (stats.exits[why] = (stats.exits[why] ?? 0) + 1);
   let firstTime = -1;
+  let highWater = 0n;
   let now = 0;
 
   const tape = (mint: string): Tape => {
     let t = tapes.get(mint);
     if (t === undefined) {
-      t = { created: null, rq: 0, buyers: new Set(), nextGate: 0, complete: false };
+      t = { created: null, rq: 0, buyers: new Set(), devNet: 0, trades: 0, sells: 0, nextGate: 0, complete: false };
       tapes.set(mint, t);
     }
     return t;
@@ -172,11 +194,15 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
         continue;
       }
       if (e.is_buy) t.buyers.add(e.user);
+      else t.sells++;
+      t.trades++;
+      if (e.user === e.creator) t.devNet += (e.is_buy ? 1 : -1) * (Number(e.sol_amount) / 1e9);
       t.rq = Number(e.real_quote_reserves) / 1e9;
       while (t.nextGate < p.ladder.length && t.rq >= p.ladder[t.nextGate]!.rq) {
         const g = p.ladder[t.nextGate]!;
         const age = t.created === null ? Infinity : e.slot - t.created;
-        if (age >= p.minAge && age <= g.maxAge && t.buyers.size >= g.buyers) fired.push({ mint: e.mint, gate: t.nextGate });
+        const crowd = t.buyers.size >= g.buyers && t.sells >= p.minSellShare * t.trades && t.devNet <= p.maxDevShare * t.rq;
+        if (age >= p.minAge && age <= g.maxAge && crowd) fired.push({ mint: e.mint, gate: t.nextGate });
         t.nextGate++;
       }
     }
@@ -198,6 +224,14 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
       rides.delete(mint);
     }
 
+    // GOVERNOR: equity as the engine marks it, its high-water mark, and the stake factor now.
+    let equity = state.cash;
+    for (const [mint, h] of state.positions) equity += valueOf(state, mint, h.token_amount);
+    if (equity > highWater) highWater = equity;
+    const drawdown = Number(highWater - equity) / Number(highWater);
+    const factor = Math.max(0, 1 - drawdown / p.ddBudget) * p.stakeScale;
+    stats.deepest = Math.max(stats.deepest, drawdown);
+
     const caps = state.hello.caps;
     const tx = state.txFeeLamports();
     let free = state.freeCashLamports();
@@ -214,11 +248,16 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
       const g = p.ladder[gate]!;
       const t = tapes.get(mint)!;
       const r = rides.get(mint);
+      const stake = lamports(g.stake * factor);
+      if (stake < SOL / 100n) {
+        stats.governed++;
+        continue;
+      }
       if (r !== undefined) {
         if (r.probe) r.probe = false;
         else stats.pyramids++;
         // The gate's own clock starts now: hold timer, trail peak and bank all re-arm.
-        r.toBuild += lamports(g.stake);
+        r.toBuild += stake;
         r.buildRq = t.rq;
         r.buildSlot = batch.slot;
         r.openSlot = batch.slot;
@@ -228,7 +267,7 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
         continue;
       }
       if (slots <= 0) continue;
-      rides.set(mint, { probe: false, toBuild: lamports(g.stake), buildRq: t.rq, buildSlot: batch.slot, openSlot: batch.slot, peakRq: t.rq, banked: false, cost: 0n });
+      rides.set(mint, { probe: false, toBuild: stake, buildRq: t.rq, buildSlot: batch.slot, openSlot: batch.slot, peakRq: t.rq, banked: false, cost: 0n });
       slots--;
       stats.gates[gate]!++;
     }
