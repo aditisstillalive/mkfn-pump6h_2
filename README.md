@@ -24,8 +24,8 @@ already proven, and banks it.
 | Pacer | small probes on coins that already show demand keep the 20-coin round-trip bar met, paced on block time |
 | Governor | marks the account as the engine does and shrinks new stakes as it falls from its high-water mark; past a 35% fall no gate opens, inside the 50% drawdown guardrail |
 
-The ladder in `main.ts`: 10 SOL reserve with 25+ wallets within 800 slots of launch, 25 SOL with 40+
-within 300, then the late stake split over 45 SOL (60+ wallets) and 50 SOL (65+). Every stake x3, built
+The ladder in `main.ts`: 10 SOL reserve with 25+ wallets within 800 slots of launch, 23 and 25 SOL with 40+
+within 300, then the late stake split over 45 SOL (60+ wallets) and 50 SOL (65+). Every stake x2.5 (at most 3.5 SOL in a coin, 6 in all), built
 in clips under the depth cap. Exits: bank all at 1.6x, else a 40% price trail, a 30% value stop or 200 slots.
 
 ## How it was chosen
@@ -55,9 +55,28 @@ hours, and 40 bootstrap 6-hour windows.
 | 1: two gates, x1 | +3.60 | +1.37 +0.94 +1.15 +0.33 | +0.47 +2.70 -1.37 | +0.60 / -0.40 / 28 of 40 |
 | 2: three gates, x3, governor | +12.64 | +3.58 +0.33 +7.03 +0.74 | +1.32 +10.56 -2.45 | +2.44 / -1.48 / 33 of 40 |
 | 3: late stake over 45 and 50 SOL | +16.22 | +5.21 +0.79 +5.09 +4.78 | +2.10 +9.64 -1.54 | +4.40 / +0.86 / 36 of 40 |
+| 4: review fixes, mid stake over 23 and 25 SOL, x2.5, caps | +17.57 | +4.43 +2.28 +3.76 +5.44 | +1.92 +6.34 +0.07 | +3.85 / - / 36 of 40 |
 
-Pass 3 on dev: max drawdown 0.21, 77 coins with a round trip, 90% interval +3.57 to +29.84 SOL,
-+6.33 without its 3 best coins and +12.75 at twice the fees. Both executions reproduce byte for byte.
+Pass 4 on dev: max drawdown 0.18, 79 coins with a round trip, 90% interval +6.20 to +30.19 SOL,
++9.53 without its 3 best coins and +14.35 at twice the fees. Both executions reproduce byte for byte.
+
+Pass 4 was chosen by worst window, p10 and drawdown on held-out contiguous time blocks. Each config
+was scored on 30 bootstrap 6-hour windows from coins launched in the first 12 hours (h1) and 30
+from the last 12 (h2). Bootstrap columns are mean / worst / p10; drawdown is the max over every window.
+
+| Config (all with the review fixes) | Real 6h mean / worst | h1 boot | h2 boot | Max DD |
+| --- | --- | --- | --- | --- |
+| mid 25 SOL x1 stake, x3 (pass 3) | 3.73 / -1.52 | 4.42 / -1.58 / +0.64 | 3.59 / -2.59 / -1.43 | 0.32 |
+| mid split 20 + 28, x3 | 1.48 / -1.05 | 0.43 / -2.37 / -1.74 | 2.76 / -3.13 / -1.20 | 0.34 |
+| mid split 20 + 28, one maxAge 600 | 0.28 / -1.50 | -0.09 / -2.75 / -2.41 | 1.90 / -3.21 / -1.41 | 0.34 |
+| mid single 22 / 24 / 26 / 28, x3 | 3.37 / 4.43 / 2.66 / 1.92 mean | p10 +0.36 / +0.56 / -0.84 / -2.42 | p10 -2.29 / -1.05 / -1.42 / -2.27 | 0.36-0.40 |
+| mid split 23 + 25, x3 | 3.86 / -0.38 | 5.30 / -0.02 / +0.42 | 3.60 / -2.59 / -1.72 | 0.32 |
+| mid split 23 + 25, x2 | 2.92 / -0.44 | 3.78 / +0.02 / +0.24 | 2.73 / -2.10 / -1.23 | 0.26 |
+| mid split 23 + 25, x2.5 (chosen, plus caps 3.5 / 6 SOL) | 3.46 / +0.07 | 5.31 / +0.12 / +1.50 | 3.63 / -2.66 / -0.85 | 0.30 |
+
+The mid gate sits on a plateau from 22 to 27 SOL that falls off from 28, so its stake is split over
+23 and 25. A single maxAge for every gate lost most of the edge: the 300-slot youth limit on the mid
+gate is part of the signal.
 
 ## Layout
 
