@@ -27,7 +27,7 @@ const score = (params: Params) => {
     /** The guardrail's figure: the deepest drawdown over every window, real and bootstrap. */
     dd: Math.max(...rows.map((r) => r.dd)),
     six,
-    boot: boot.length === 0 ? '' : ` | boot mean ${avg(boot).toFixed(3)} p10 ${boot[Math.floor(boot.length / 10)]!.toFixed(3)} med ${boot[Math.floor(boot.length / 2)]!.toFixed(3)} pos ${boot.filter((x) => x > 0).length}/${boot.length}`,
+    boot: boot.length === 0 ? '' : ` | boot mean ${avg(boot).toFixed(3)} worst ${boot[0]!.toFixed(3)} p10 ${boot[Math.floor(boot.length / 10)]!.toFixed(3)} med ${boot[Math.floor(boot.length / 2)]!.toFixed(3)} pos ${boot.filter((x) => x > 0).length}/${boot.length}`,
   };
 };
 const fmt = (s: ReturnType<typeof score>) =>

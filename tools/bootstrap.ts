@@ -35,12 +35,21 @@ function coinsOf(ds: any) {
   return [...coins.values()];
 }
 
+export type Part = 'all' | 'even' | 'odd' | 'h1' | 'h2';
+
 /**
- * part 'even' / 'odd' draws only from the coins at even / odd positions in launch order, so a
- * setting tuned on one half can be checked on coins it never saw; 'all' draws from every coin.
+ * part 'h1' / 'h2' draws only from the coins launched in the first / second 12 hours of the dev
+ * day: contiguous time blocks, so a setting tuned on one is checked on a later (or earlier) market
+ * it never saw. 'even' / 'odd' interleave the coins in launch order; 'all' draws from every coin.
  */
-export function bootstrapWindows(ds: any, count: number, coinsPerWindow = 305, seed = 1, part: 'all' | 'even' | 'odd' = 'all'): { name: string; ds: any }[] {
-  const coins = coinsOf(ds).filter((_, i) => part === 'all' || i % 2 === (part === 'even' ? 0 : 1));
+export function bootstrapWindows(ds: any, count: number, coinsPerWindow = 305, seed = 1, part: Part = 'all'): { name: string; ds: any }[] {
+  const all = coinsOf(ds);
+  const mid = (ds.batches[0].slot + ds.endSlot) / 2;
+  const coins = all.filter((c, i) => {
+    if (part === 'all') return true;
+    if (part === 'h1' || part === 'h2') return (c.created < mid) === (part === 'h1');
+    return i % 2 === (part === 'even' ? 0 : 1);
+  });
   const base = ds.batches[0].slot as number;
   const t0 = ds.batches[0].events[0].block_time as number;
   const out: { name: string; ds: any }[] = [];

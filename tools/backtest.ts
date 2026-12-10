@@ -5,7 +5,7 @@
 //   node tools/backtest.ts <kit dir> ['{"bankAt":1.8}'] [--trips=<window>]
 
 import { createStrategy, DEFAULT_PARAMS, type Params } from '../strategy.ts';
-import { bootstrapWindows } from './bootstrap.ts';
+import { bootstrapWindows, type Part } from './bootstrap.ts';
 import { windows } from './windows.ts';
 
 const SLUG = 'u-bryanphan-pump-fun-6h-paper-sprint-free-entry-e919cc81';
@@ -16,7 +16,7 @@ export async function load(kit: string) {
   const ds = sim.loadDataset(kit);
   const hello = sim.makeHello(sim.phaseSeed(SLUG, 'dev', ds.sha256));
   const boot = Number(process.env.BOOT ?? 0);
-  return { sim, wins: [...windows(ds, true), ...bootstrapWindows(ds, boot, 305, Number(process.env.BOOT_SEED ?? 1), (process.env.BOOT_PART ?? 'all') as 'all')], hello };
+  return { sim, wins: [...windows(ds, true), ...bootstrapWindows(ds, boot, 305, Number(process.env.BOOT_SEED ?? 1), (process.env.BOOT_PART ?? 'all') as Part)], hello };
 }
 
 export interface Row {
