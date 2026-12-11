@@ -89,7 +89,7 @@ gate is part of the signal.
 
 ```sh
 node tools/backtest.ts <kit dir> '<params json>'          # real windows
-BOOT=40 BOOT_PART=odd node tools/sweep.ts <kit dir> '<base json>' '{"bankAt":[1.45,1.6,1.8]}'
+BOOT=30 BOOT_PART=h1 node tools/sweep.ts <kit dir> '<base json>' '{"bankAt":[1.45,1.6,1.8]}'
 ```
 
 ## License

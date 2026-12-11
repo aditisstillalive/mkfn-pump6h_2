@@ -147,7 +147,7 @@ interface Ride {
 export interface Strategy {
   onBatch(state: BotState, batch: Batch): OrderInput[];
   /** Counts for the run summary. */
-  stats: { gates: number[]; pyramids: number; probes: number; banks: number; governed: number; deepest: number; exits: Record<string, number> };
+  stats: { gates: number[]; pyramids: number; rearms: number; probes: number; banks: number; governed: number; deepest: number; exits: Record<string, number> };
 }
 
 export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
@@ -156,7 +156,7 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
   /** Coins whose closed ride bought at least 0.01 SOL: the bar's count. */
   const barCoins = new Set<string>();
   const probed = new Set<string>();
-  const stats: Strategy['stats'] = { gates: p.ladder.map(() => 0), pyramids: 0, probes: 0, banks: 0, governed: 0, deepest: 0, exits: {} };
+  const stats: Strategy['stats'] = { gates: p.ladder.map(() => 0), pyramids: 0, rearms: 0, probes: 0, banks: 0, governed: 0, deepest: 0, exits: {} };
   const exit = (why: string) => (stats.exits[why] = (stats.exits[why] ?? 0) + 1);
   let firstTime = -1;
   let highWater = 0n;
@@ -287,15 +287,22 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Strategy {
       if (r !== undefined) {
         // Never add into a position on its way out or already at its bank level.
         if (inFlight.get(mint)?.sell || r.bankPending || r.banked || multipleOf(mint) >= p.bankAt) continue;
-        if (r.probe) r.probe = false;
-        else stats.pyramids++;
         // The gate's own clock starts now: hold timer and trail peak re-arm.
-        r.toBuild += stake;
-        r.buildRq = t.rq;
-        r.buildSlot = batch.slot;
         r.openSlot = batch.slot;
         r.peakRq = t.rq;
         stats.gates[gate]!++;
+        // A coin already at its per-coin cap takes no stake: the fresh gate only re-arms the
+        // clocks (that keeps a capped winner riding; dropping the re-arm cost about 1 SOL over
+        // the dev day in the sim) and is tallied as a re-arm, not a pyramid.
+        if (lamports(p.maxCoinSol) - (exposure.get(mint) ?? 0n) < SOL / 100n) {
+          stats.rearms++;
+          continue;
+        }
+        if (r.probe) r.probe = false;
+        else stats.pyramids++;
+        r.toBuild += stake;
+        r.buildRq = t.rq;
+        r.buildSlot = batch.slot;
         continue;
       }
       if (slots <= 0) continue;
