@@ -78,6 +78,11 @@ The mid gate sits on a plateau from 22 to 27 SOL that falls off from 28, so its 
 23 and 25. A single maxAge for every gate lost most of the edge: the 300-slot youth limit on the mid
 gate is part of the signal.
 
+On the kit's 20 stress copies (block surrogates that stitch each coin from other coins' trade
+blocks, so a run does not carry on within one coin) pass 4 loses: median -2.96, p10 -3.49, best
++1.64 SOL, 19 of 20 below zero. Max drawdown per copy stays from 0.31 to 0.38, under the 0.5 bar on
+every copy, because the governor stops new stakes and queued clips at 0.35.
+
 ## Layout
 
 - `main.ts`: the entrypoint (`node /bot/main.ts`) and the chosen parameters
